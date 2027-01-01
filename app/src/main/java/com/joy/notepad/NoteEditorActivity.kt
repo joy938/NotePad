@@ -27,6 +27,9 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.text.Editable
 import android.text.TextWatcher
+import android.text.util.Linkify
+import android.view.inputmethod.EditorInfo
+import android.net.Uri
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -50,6 +53,7 @@ class NoteEditorActivity : Activity() {
     private companion object {
         const val REQ_IMG = 301
         const val REQ_MIC = 302
+        const val REQ_EXPORT_TXT = 303
     }
 
     private var isLightTheme = false
@@ -166,7 +170,7 @@ class NoteEditorActivity : Activity() {
         tvSumBar.visibility = View.VISIBLE
     }
 
-    private fun renderChecklist() {
+    private fun renderChecklist(focusItem: CheckItem? = null) {
         checklistWrap.removeAllViews()
         // Auto-sort unchecked first, checked at bottom (matching screenshot behavior)
         val sorted = note.checkItems.sortedBy { it.checked }.toMutableList()
@@ -208,6 +212,20 @@ class NoteEditorActivity : Activity() {
                 setTextColor(Color.parseColor(if (item.checked) "#64748B" else cText()))
                 setHintTextColor(Color.parseColor("#475569"))
                 if (item.checked) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
+                isSingleLine = true
+                imeOptions = EditorInfo.IME_ACTION_NEXT
+                autoLinkMask = Linkify.WEB_URLS or Linkify.PHONE_NUMBERS
+                linksClickable = true
+                setOnEditorActionListener { _, actionId, _ ->
+                    if (actionId == EditorInfo.IME_ACTION_NEXT || actionId == EditorInfo.IME_ACTION_DONE) {
+                        val idx = note.checkItems.indexOf(item)
+                        val newItem = CheckItem(text = "")
+                        if (idx >= 0) note.checkItems.add(idx + 1, newItem) else note.checkItems.add(newItem)
+                        renderChecklist(focusItem = newItem)
+                        updateMetaAndSum()
+                        true
+                    } else false
+                }
                 addTextChangedListener(object : TextWatcher {
                     override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                     override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
@@ -218,6 +236,10 @@ class NoteEditorActivity : Activity() {
                 })
             }
             row.addView(et, LinearLayout.LayoutParams(0, -2, 1f))
+            if (focusItem === item) {
+                et.requestFocus()
+                et.post { et.setSelection(et.text.length) }
+            }
 
             val btnDel = TextView(this).apply {
                 text = "✕"
@@ -241,8 +263,9 @@ class NoteEditorActivity : Activity() {
             setTextColor(Color.parseColor("#FBBF24"))
             setPadding(dp(36), dp(10), dp(8), dp(10))
             setOnClickListener {
-                note.checkItems.add(CheckItem(text = ""))
-                renderChecklist()
+                val newItem = CheckItem(text = "")
+                note.checkItems.add(newItem)
+                renderChecklist(focusItem = newItem)
             }
         }
         checklistWrap.addView(btnAddItem)
@@ -443,6 +466,19 @@ class NoteEditorActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_EXPORT_TXT && resultCode == RESULT_OK) {
+            val uri = data?.data ?: return
+            try {
+                val content = buildPlainTextContent()
+                contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(content.toByteArray(Charsets.UTF_8))
+                }
+                Toast.makeText(this, ".txt ফাইল সেভ হয়েছে", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {
+                Toast.makeText(this, ".txt ফাইল সেভ করতে সমস্যা হয়েছে", Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
         if (requestCode == REQ_IMG && resultCode == RESULT_OK) {
             val uri = data?.data ?: return
             try {
@@ -525,7 +561,8 @@ class NoteEditorActivity : Activity() {
     }
 
     private fun buildUi() {
-        rootFrame = FrameLayout(this).apply { setBackgroundColor(Color.parseColor(cPage())) }
+        rootFrame = FrameLayout(this)
+        applyNoteColor()
         val main = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(22), dp(16), 0)
@@ -646,6 +683,8 @@ class NoteEditorActivity : Activity() {
 
         etBody = EditText(this).apply {
             hint = "এখানে লেখা শুরু করুন..."
+            autoLinkMask = Linkify.WEB_URLS or Linkify.PHONE_NUMBERS
+            linksClickable = true
             textSize = 16f
             setTextColor(Color.parseColor(cText()))
             setHintTextColor(Color.parseColor("#475569"))
@@ -721,33 +760,190 @@ class NoteEditorActivity : Activity() {
         setContentView(rootFrame)
     }
 
+    private fun applyNoteColor() {
+        val bgHex = NoteStore.displayColor(note.colorHex, isLightTheme, cPage())
+        rootFrame.setBackgroundColor(Color.parseColor(bgHex))
+    }
+
+    private fun buildPlainTextContent(): String {
+        val t = etTitle.text.toString().trim()
+        val b = etBody.text.toString()
+        return if (t.isNotEmpty()) "$t\n\n$b" else b
+    }
+
+    private fun exportToTxt() {
+        val rawTitle = etTitle.text.toString().trim().ifEmpty { "note" }
+        val safeName = rawTitle.replace(Regex("[\\\\/:*?\"<>|]"), "_").take(40)
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TITLE, "$safeName.txt")
+        }
+        try {
+            startActivityForResult(intent, REQ_EXPORT_TXT)
+        } catch (_: Exception) {
+            Toast.makeText(this, "ফাইল সেভার খোলা যায়নি", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun shareAsTxt() {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, etTitle.text.toString().trim())
+            putExtra(Intent.EXTRA_TEXT, buildPlainTextContent())
+        }
+        startActivity(Intent.createChooser(send, "নোট শেয়ার করুন"))
+    }
+
+    private fun showLinksAndPhonesDialog() {
+        val fullText = if (note.isChecklist) {
+            note.checkItems.joinToString("\n") { it.text }
+        } else {
+            etBody.text.toString()
+        }
+        val urlRegex = Regex("https?://[^\s)]+")
+        val phoneRegex = Regex("(\+?880|01)[0-9\-\s]{7,13}")
+        val found = LinkedHashSet<String>()
+        urlRegex.findAll(fullText).forEach { found.add(it.value.trimEnd('.', ',', ';')) }
+        phoneRegex.findAll(fullText).forEach {
+            val cleaned = it.value.trim()
+            if (cleaned.count { ch -> ch.isDigit() } >= 8) found.add(cleaned)
+        }
+        if (found.isEmpty()) {
+            Toast.makeText(this, "এই নোটে কোনো লিংক বা ফোন নম্বর পাওয়া যায়নি", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val items = found.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("🔗 লিংক ও ফোন নম্বর")
+            .setItems(items) { _, which ->
+                val target = items[which]
+                try {
+                    if (target.startsWith("http://", true) || target.startsWith("https://", true)) {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
+                    } else {
+                        val digits = target.filter { it.isDigit() || it == '+' }
+                        startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$digits")))
+                    }
+                } catch (_: Exception) {
+                    Toast.makeText(this, "খোলা যায়নি", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("বন্ধ", null)
+            .show()
+    }
+
+    private fun showFindReplaceDialog() {
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(12), dp(18), dp(6))
+        }
+        val etFind = EditText(this).apply {
+            hint = "কী খুঁজবেন? (Find)"
+            isSingleLine = true
+            textSize = 14f
+        }
+        val etReplace = EditText(this).apply {
+            hint = "কী দিয়ে বদলাবেন? (Replace)"
+            isSingleLine = true
+            textSize = 14f
+        }
+        wrap.addView(etFind, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        wrap.addView(etReplace, LinearLayout.LayoutParams(-1, -2))
+
+        AlertDialog.Builder(this)
+            .setTitle("🔍 খুঁজুন ও বদলান (Find & Replace)")
+            .setView(wrap)
+            .setPositiveButton("সব বদলান") { _, _ ->
+                val needle = etFind.text.toString()
+                val repl = etReplace.text.toString()
+                if (needle.isEmpty()) {
+                    Toast.makeText(this, "খোঁজার শব্দ লিখুন", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                val body = etBody.text.toString()
+                var count = 0
+                var idx = body.indexOf(needle, 0, ignoreCase = true)
+                while (idx >= 0) {
+                    count++
+                    idx = body.indexOf(needle, idx + needle.length, ignoreCase = true)
+                }
+                if (count > 0) {
+                    val updated = body.replace(needle, repl, ignoreCase = true)
+                    etBody.setText(updated)
+                    etBody.setSelection(updated.length)
+                    Toast.makeText(this, "$count জায়গায় বদলানো হয়েছে", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, ""$needle" পাওয়া যায়নি", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNeutralButton("পরেরটি খুঁজুন") { _, _ ->
+                val needle = etFind.text.toString()
+                if (needle.isEmpty()) {
+                    Toast.makeText(this, "খোঁজার শব্দ লিখুন", Toast.LENGTH_SHORT).show()
+                    return@setNeutralButton
+                }
+                val body = etBody.text.toString()
+                val startPos = etBody.selectionEnd.coerceAtLeast(0)
+                var found = body.indexOf(needle, startPos, ignoreCase = true)
+                if (found < 0) found = body.indexOf(needle, 0, ignoreCase = true)
+                if (found >= 0) {
+                    etBody.requestFocus()
+                    etBody.setSelection(found, found + needle.length)
+                } else {
+                    Toast.makeText(this, ""$needle" পাওয়া যায়নি", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("বাতিল", null)
+            .show()
+    }
+
     private fun showMoreMenu() {
         val opts = arrayOf(
             if (note.pinned) "📌 আনপিন করুন" else "📌 পিন করুন",
             if (note.locked) "🔓 আনলক করুন" else "🔒 নোট লক করুন",
             "🎨 নোটের রঙ বদলান",
+            "🔍 খুঁজুন ও বদলান (Find & Replace)",
+            "🔗 লিংক / ফোন নম্বর খুলুন",
+            "📝 .txt ফাইল হিসেবে সেভ করুন",
+            "📤 টেক্সট হিসেবে শেয়ার করুন",
             "📄 PDF হিসেবে সেভ করুন",
             "🗑 ট্র্যাশে পাঠান"
         )
         AlertDialog.Builder(this)
             .setItems(opts) { _, w ->
                 when (w) {
-                    0 -> { note.pinned = !note.pinned; Toast.makeText(this, if (note.pinned) "পিন হয়েছে" else "আনপিন হয়েছে", Toast.LENGTH_SHORT).show() }
+                    0 -> {
+                        note.pinned = !note.pinned
+                        NoteStore.upsert(this, note)
+                        Toast.makeText(this, if (note.pinned) "পিন হয়েছে" else "আনপিন হয়েছে", Toast.LENGTH_SHORT).show()
+                    }
                     1 -> {
                         if (!NoteStore.hasPin(this)) {
-                            SecurityHelper.askSetPin(this) { note.locked = true }
+                            SecurityHelper.askSetPin(this) {
+                                note.locked = true
+                                NoteStore.upsert(this, note)
+                            }
                         } else {
                             note.locked = !note.locked
+                            NoteStore.upsert(this, note)
                         }
                     }
                     2 -> {
                         val names = NoteStore.NOTE_COLORS.map { it.second }.toTypedArray()
-                        AlertDialog.Builder(this).setTitle("রঙ").setItems(names) { _, c ->
+                        AlertDialog.Builder(this).setTitle("রঙ বেছে নিন").setItems(names) { _, c ->
                             note.colorHex = NoteStore.NOTE_COLORS[c].first
+                            NoteStore.upsert(this, note)
+                            applyNoteColor()
+                            Toast.makeText(this, "রঙ পরিবর্তন হয়েছে", Toast.LENGTH_SHORT).show()
                         }.show()
                     }
-                    3 -> exportToPdf()
-                    4 -> {
+                    3 -> showFindReplaceDialog()
+                    4 -> showLinksAndPhonesDialog()
+                    5 -> exportToTxt()
+                    6 -> shareAsTxt()
+                    7 -> exportToPdf()
+                    8 -> {
                         note.trashedAt = System.currentTimeMillis()
                         note.pinned = false
                         NoteStore.upsert(this, note)

@@ -221,7 +221,7 @@ class MainActivity : Activity() {
     }
 
     private fun buildNoteCard(note: NoteItem): LinearLayout {
-        val bgHex = if (note.colorHex.isNotEmpty() && !isLightTheme) note.colorHex else cCard()
+        val bgHex = NoteStore.displayColor(note.colorHex, isLightTheme, cCard())
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = roundBg(bgHex, 18, if (note.pinned) "#FBBF24" else cStroke())

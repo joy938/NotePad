@@ -49,6 +49,19 @@ object NoteStore {
         "#7F1D1D" to "লালচে"
     )
 
+    fun displayColor(colorHex: String, isLight: Boolean, fallback: String): String {
+        if (colorHex.isEmpty()) return fallback
+        if (!isLight) return colorHex
+        return when (colorHex.uppercase()) {
+            "#422006" -> "#FEF3C7" // সোনালি (হালকা)
+            "#064E3B" -> "#D1FAE5" // সবুজ (হালকা)
+            "#1E3A8A" -> "#DBEAFE" // নীল (হালকা)
+            "#581C87" -> "#F3E8FF" // বেগুনি (হালকা)
+            "#7F1D1D" -> "#FEE2E2" // লালচে (হালকা)
+            else -> fallback
+        }
+    }
+
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
 
     fun getCategories(ctx: Context): MutableList<String> {
