@@ -801,8 +801,8 @@ class NoteEditorActivity : Activity() {
         } else {
             etBody.text.toString()
         }
-        val urlRegex = Regex("https?://[^\s)]+")
-        val phoneRegex = Regex("(\+?880|01)[0-9\-\s]{7,13}")
+        val urlRegex = Regex("https?://[^\\s)]+")
+        val phoneRegex = Regex("(\\+?880|01)[0-9\\-\\s]{7,13}")
         val found = LinkedHashSet<String>()
         urlRegex.findAll(fullText).forEach { found.add(it.value.trimEnd('.', ',', ';')) }
         phoneRegex.findAll(fullText).forEach {
