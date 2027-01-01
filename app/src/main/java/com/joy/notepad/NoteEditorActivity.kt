@@ -29,7 +29,6 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.text.util.Linkify
 import android.view.inputmethod.EditorInfo
-import android.net.Uri
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -874,7 +873,7 @@ class NoteEditorActivity : Activity() {
                     etBody.setSelection(updated.length)
                     Toast.makeText(this, "$count জায়গায় বদলানো হয়েছে", Toast.LENGTH_SHORT).show()
                 } else {
-                    Toast.makeText(this, ""$needle" পাওয়া যায়নি", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "\"$needle\" পাওয়া যায়নি", Toast.LENGTH_SHORT).show()
                 }
             }
             .setNeutralButton("পরেরটি খুঁজুন") { _, _ ->
@@ -891,7 +890,7 @@ class NoteEditorActivity : Activity() {
                     etBody.requestFocus()
                     etBody.setSelection(found, found + needle.length)
                 } else {
-                    Toast.makeText(this, ""$needle" পাওয়া যায়নি", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "\"$needle\" পাওয়া যায়নি", Toast.LENGTH_SHORT).show()
                 }
             }
             .setNegativeButton("বাতিল", null)
